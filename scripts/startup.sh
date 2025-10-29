@@ -9,7 +9,7 @@ kcurrent=$(uname -r)
 
 # kernel + pkg that indicates there is no need to run this script
 targetkernel=6.5.0-1015-nvidia-64k
-targetpkg=cuda-toolkit-12.2
+targetpkg=cuda-toolkit-12.8
 
 # kernel + pkg that indicates we are running the necessary 6.5 HWE kernel
 basekernel=6.5.0-1015-nvidia-64k
@@ -43,26 +43,64 @@ fi
 # XXX Before the CUDA kernel modules get built, we need to make gcc-12 the
 # default compiler due to gcc-11 not recognizing "-fsanitize=shadow-call-stack"
 # which the modules get built with.
-gcc=""
+# --- Check Phase ---
+# 1. Check for gcc version 12
+gcc_check=""
 if [ -e /usr/bin/gcc ]; then
-    gcc=$(/usr/bin/gcc -v 2>&1 | grep '^gcc version 12')
-fi
-if [ -z "$gcc" ]; then
-    apt-get update
-    apt-get install -y gcc-12 || {
-	echo "Could not install gcc-12"
-	exit 1
-    }
-    update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-12 12
+    gcc_check=$(/usr/bin/gcc -v 2>&1 | grep '^gcc version 12')
 fi
 
-if ! dpkg -V cuda-toolkit-12-2 >/dev/null 2>&1; then
+# 2. Check for g++ version 12
+gpp_check=""
+if [ -e /usr/bin/g++ ]; then
+    gpp_check=$(/usr/bin/g++ -v 2>&1 | grep '^gcc version 12')
+fi
+
+# --- Installation Phase ---
+
+# 3. Prepare a list of packages that need installation
+packages_to_install=""
+if [ -z "$gcc_check" ]; then
+    packages_to_install="gcc-12"
+fi
+if [ -z "$gpp_check" ]; then
+    packages_to_install="$packages_to_install g++-12"
+fi
+
+# 4. If the list is not empty (i.e., installation is required)
+if [ ! -z "$packages_to_install" ]; then
+    
+    echo "Installing or updating the following packages: $packages_to_install"
+    
+    # 5. Run update once
     apt-get update
-    apt-get install -y cuda-toolkit-12-2 || {
+    
+    # 6. Install all necessary packages at once
+    apt-get install -y $packages_to_install || {
+        echo "ERROR: Could not install required packages: $packages_to_install"
+        exit 1
+    }
+    
+    # 7. Configure alternatives for installed packages
+    if [ -z "$gcc_check" ]; then
+        update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-12 12
+    fi
+    if [ -z "$gpp_check" ]; then
+        update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-12 12
+    fi
+    
+    echo "gcc-12 and g++-12 have been successfully configured as default."
+else
+    echo "GCC and G++ are already configured to version 12."
+fi
+
+if ! dpkg -V cuda-toolkit-12-8 >/dev/null 2>&1; then
+    apt-get update
+    apt-get install -y cuda-toolkit-12-8 || {
 	echo "Could not install cuda-toolkit!"
 	exit 1
     }
-    apt-get install -y nvidia-kernel-open-535 cuda-drivers-535 || {
+    apt-get install -y nvidia-kernel-open-570 cuda-drivers-570 || {
 	echo "Could not install nvidia kernel or Cuda drivers!"
 	exit 1
     }
